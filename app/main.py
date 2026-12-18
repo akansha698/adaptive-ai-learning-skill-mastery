@@ -5,6 +5,12 @@ from sqlalchemy import text
 
 from app.database import engine
 
+from app.services.mastery import (
+    update_topic_mastery,
+    generate_knowledge_gap_report,
+    recommend_learning_topics
+)
+
 app = FastAPI(
     title="Adaptive AI Learning Platform",
     description="Backend API for Adaptive Learning",
@@ -121,32 +127,70 @@ def get_student_performance(user_id: int):
     return dict(performance)
 
 
+# Update topic mastery
+@app.post("/students/{user_id}/mastery/{topic_id}")
+def update_mastery(user_id: int, topic_id: int):
+
+    try:
+        result = update_topic_mastery(user_id, topic_id)
+
+        if result["mastery_score"] is None:
+            raise HTTPException(
+                status_code=400,
+                detail=result["message"]
+            )
+
+        return result
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        print("MASTERY ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to update topic mastery"
+        )
+
+
+# Get student knowledge gaps
+@app.get("/students/{user_id}/knowledge-gaps")
+def get_knowledge_gaps(user_id: int):
+
+    try:
+        report = generate_knowledge_gap_report(user_id)
+
+        return {
+            "user_id": user_id,
+            "knowledge_gaps": report
+        }
+
+    except Exception as e:
+        print("KNOWLEDGE GAP ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate knowledge gap report"
+        )
+
+
 # Get recommended topics
 @app.get("/students/{user_id}/recommendations")
 def get_recommendations(user_id: int):
 
-    query = text("""
-        SELECT
-            topic_id,
-            recommended_topic,
-            mastery_score,
-            difficulty
-        FROM recommended_learning_topics
-        WHERE user_id = :user_id
-        ORDER BY mastery_score ASC, difficulty ASC
-    """)
+    try:
+        recommendations = recommend_learning_topics(user_id)
 
-    with engine.connect() as connection:
-        result = connection.execute(
-            query,
-            {"user_id": user_id}
+        return {
+            "user_id": user_id,
+            "recommendations": recommendations
+        }
+
+    except Exception as e:
+        print("RECOMMENDATION ERROR:", repr(e))
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to generate recommendations"
         )
-
-        recommendations = result.mappings().all()
-
-    return {
-        "user_id": user_id,
-        "recommendations": [
-            dict(topic) for topic in recommendations
-        ]
-    }
